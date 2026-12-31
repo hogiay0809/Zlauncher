@@ -4,6 +4,14 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: write   # needed to delete old APK artifacts
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,11 +39,32 @@ jobs:
           fi
           echo "dir=$(dirname "$GRADLEW")" >> "$GITHUB_OUTPUT"
 
+      - name: Read version
+        id: version
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          V="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts)"
+          echo "name=${V:-unknown}" >> "$GITHUB_OUTPUT"
+
       - name: Build debug APK
         working-directory: ${{ steps.project.outputs.dir }}
         run: bash gradlew assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: Zlauncher-apk
+          name: Zlauncher-v${{ steps.version.outputs.name }}-apk
+          if-no-files-found: error
           path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+
+      # Runs only if the new APK was built and uploaded successfully
+      - name: Delete old APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          IDS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.name | startswith(\"Zlauncher\")) | select(.id < $NEW_ID) | .id")"
+          for id in $IDS; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
