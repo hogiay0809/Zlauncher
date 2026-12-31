@@ -13,9 +13,29 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - name: Find project folder
+        id: project
+        run: |
+          # If the repo only has a .zip file, extract it first
+          if [ -z "$(find . -name gradlew -type f)" ]; then
+            for z in *.zip; do
+              [ -f "$z" ] && unzip -q -o "$z" -d unzipped
+            done
+          fi
+          GRADLEW="$(find . -name gradlew -type f | head -n 1)"
+          if [ -z "$GRADLEW" ]; then
+            echo "::error::gradlew not found. Files in repo:"
+            find . -path ./.git -prune -o -print
+            exit 1
+          fi
+          echo "dir=$(dirname "$GRADLEW")" >> "$GITHUB_OUTPUT"
+
       - name: Build debug APK
+        working-directory: ${{ steps.project.outputs.dir }}
         run: bash gradlew assembleDebug --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: Zlauncher-apk
-          path: app/build/outputs/apk/debug/zlauncher.apk
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
