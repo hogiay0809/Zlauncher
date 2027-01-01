@@ -38,7 +38,18 @@ jobs:
           echo "dir=$(dirname "$SETTINGS")" >> "$GITHUB_OUTPUT"
           echo "version=${V%.zip}" >> "$GITHUB_OUTPUT"
 
+      - name: Restore signing key
+        env:
+          KEY: ${{ secrets.ZL_KEYSTORE_B64 }}
+          PASS: ${{ secrets.ZL_PASS }}
+        run: |
+          [ -n "$KEY" ] && [ -n "$PASS" ] || { echo "::error::Thieu secret ZL_KEYSTORE_B64 hoac ZL_PASS"; exit 1; }
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/zl.p12"
+          echo "ZL_KEYSTORE=$RUNNER_TEMP/zl.p12" >> "$GITHUB_ENV"
+
       - name: Build debug APK
+        env:
+          ZL_PASS: ${{ secrets.ZL_PASS }}
         working-directory: ${{ steps.project.outputs.dir }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
