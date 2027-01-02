@@ -53,6 +53,27 @@ jobs:
         working-directory: ${{ steps.project.outputs.dir }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Sign with ROM platform key (PiP)
+        env:
+          PK8: ${{ secrets.ZL_PLATFORM_PK8_B64 }}
+          PEM: ${{ secrets.ZL_PLATFORM_PEM_B64 }}
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          if [ -n "$PK8" ] && [ -n "$PEM" ]; then
+            echo "$PK8" | base64 -d > "$RUNNER_TEMP/p.pk8"
+            echo "$PEM" | base64 -d > "$RUNNER_TEMP/p.pem"
+          else
+            # Khong co secret: dung khoa platform thu nghiem cong khai cua AOSP
+            U="https://android.googlesource.com/platform/build/+/refs/tags/android-14.0.0_r1/target/product/security"
+            curl -fsSL "$U/platform.pk8?format=TEXT" | base64 -d > "$RUNNER_TEMP/p.pk8"
+            curl -fsSL "$U/platform.x509.pem?format=TEXT" | base64 -d > "$RUNNER_TEMP/p.pem"
+            echo "::notice::Ky bang khoa platform cong khai AOSP"
+          fi
+          SIGNER="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)/apksigner"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$SIGNER" sign --key "$RUNNER_TEMP/p.pk8" --cert "$RUNNER_TEMP/p.pem" "$APK"
+          "$SIGNER" verify --print-certs "$APK"
+
       - name: Rename APK
         env:
           NAME: Zlauncher.${{ steps.project.outputs.version }}
